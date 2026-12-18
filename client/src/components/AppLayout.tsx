@@ -55,12 +55,12 @@ export function AppLayout() {
     <div className="min-h-screen bg-[#F2F5F8] dark:bg-[#0B1220] text-slate-900 dark:text-slate-100 pb-24 transition-colors">
       {/* Top Header */}
       <header className="sticky top-0 z-30 bg-white/90 dark:bg-slate-900/90 backdrop-blur border-b border-slate-200/70 dark:border-slate-800 no-print">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 min-h-16 py-3 flex items-center justify-between gap-3">
           <button
             onClick={() => navigate('/')}
             className="flex items-center gap-2.5 text-left group cursor-pointer"
           >
-            <BrandLogo size={38} />
+            <div className="min-w-0"></div>
             <div>
               <div className="font-bold text-sm sm:text-base leading-tight text-slate-900 dark:text-white group-hover:text-[#2E9E7A] transition-colors">
                 Smart Budget Planner

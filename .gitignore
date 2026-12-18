@@ -1,1 +1,11 @@
 node_modules
+
+# Protect database
+server/data/db.json
+
+# Protect environment variables
+.env
+.env.*
+!.env.example
+
+server/data/db.backup.json
