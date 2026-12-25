@@ -3,7 +3,7 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import { db } from './db/index.js';
-import { ensureDemoStudentAccount } from './seed.js';
+
 import authRoutes from './routes/auth.js';
 import goalsRoutes from './routes/goals.js';
 import expensesRoutes from './routes/expenses.js';
@@ -20,12 +20,14 @@ const app = express();
 const PORT = Number(process.env.PORT) || 5000;
 
 app.use(helmet({ crossOriginResourcePolicy: false }));
+
 app.use(
   cors({
     origin: process.env.CLIENT_URL || true,
     credentials: true,
   })
 );
+
 app.use(express.json({ limit: '5mb' }));
 
 app.get('/api/health', (_req, res) => {
@@ -37,6 +39,7 @@ app.get('/api/health', (_req, res) => {
   });
 });
 
+// API routes
 app.use('/api/auth', authRoutes);
 app.use('/api/goals', goalsRoutes);
 app.use('/api/expenses', expensesRoutes);
@@ -49,10 +52,12 @@ app.use('/api/wellbeing', wellbeingRoutes);
 app.use('/api/literacy', literacyRoutes);
 app.use('/api/analytics', analyticsRoutes);
 
+// Start server without creating demo users or sample records
 async function start() {
-  await ensureDemoStudentAccount();
   app.listen(PORT, () => {
-    console.log(`[server] Smart Budget API running on http://localhost:${PORT} (db: ${db.mode})`);
+    console.log(
+      `[server] Smart Budget API running on http://localhost:${PORT} (db: ${db.mode})`
+    );
   });
 }
 
@@ -60,3 +65,5 @@ start().catch((err) => {
   console.error('[server] Failed to start:', err);
   process.exit(1);
 });
+
+export default app;

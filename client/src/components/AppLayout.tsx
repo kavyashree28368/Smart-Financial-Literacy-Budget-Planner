@@ -1,3 +1,4 @@
+
 import React, { useEffect, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
@@ -13,7 +14,6 @@ import {
   Target,
   ShoppingCart,
   ShieldAlert,
-  Receipt,
   Sparkles,
   LogOut,
 } from 'lucide-react';
@@ -28,6 +28,7 @@ export function AppLayout() {
 
   useEffect(() => {
     if (!user) return;
+
     api
       .get<{ unread_count: number }>('/notifications')
       .then((d) => setUnreadCount(d.unread_count))
@@ -46,7 +47,6 @@ export function AppLayout() {
     { to: '/budget', label: 'Budget', icon: PieChart },
     { to: '/grocery', label: 'Grocery', icon: ShoppingCart },
     { to: '/expiry', label: 'Expiry', icon: ShieldAlert },
-    { to: '/invoices', label: 'Bills/PDF', icon: Receipt },
     { to: '/wellbeing', label: 'Wellbeing', icon: Sparkles },
     { to: '/learn', label: 'Learn', icon: BookOpen },
   ];
@@ -65,7 +65,9 @@ export function AppLayout() {
               <div className="font-bold text-sm sm:text-base leading-tight text-slate-900 dark:text-white group-hover:text-[#2E9E7A] transition-colors">
                 Smart Budget Planner
               </div>
-              <div className="text-[11px] font-medium text-[#2E9E7A]">Learn. Save. Spend Smart.</div>
+              <div className="text-[11px] font-medium text-[#2E9E7A]">
+                Learn. Save. Spend Smart.
+              </div>
             </div>
           </button>
 
@@ -105,6 +107,7 @@ export function AppLayout() {
                     </span>
                   )}
                 </button>
+
                 <button
                   onClick={toggleDark}
                   className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-[#E3F5EC] dark:hover:bg-emerald-950/60 transition-colors cursor-pointer"
@@ -116,6 +119,7 @@ export function AppLayout() {
                     <Moon className="w-4 h-4 text-slate-700" />
                   )}
                 </button>
+
                 <button
                   onClick={() => {
                     logout();
@@ -137,7 +141,7 @@ export function AppLayout() {
         <Outlet />
       </main>
 
-      {/* Five-Item Bottom Navigation Bar (Accessible throughout the app) */}
+      {/* Bottom Navigation */}
       <nav
         aria-label="Bottom Navigation"
         className="fixed bottom-0 inset-x-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-t border-slate-200 dark:border-slate-800 shadow-[0_-4px_20px_rgba(15,23,42,0.06)] no-print"
@@ -174,7 +178,9 @@ export function AppLayout() {
             <div className="w-12 h-12 rounded-2xl bg-[#2E9E7A] hover:bg-[#248264] text-white shadow-lg shadow-[#2E9E7A]/30 flex items-center justify-center transition-transform active:scale-95">
               <PlusCircle className="w-6 h-6" />
             </div>
-            <span className="text-[11px] font-semibold text-[#2E9E7A] mt-0.5">Add (+)</span>
+            <span className="text-[11px] font-semibold text-[#2E9E7A] mt-0.5">
+              Add (+)
+            </span>
           </NavLink>
 
           <NavLink

@@ -1,5 +1,7 @@
 const TOKEN_KEY = 'smart_budget_token';
 
+export const DATA_CHANGED_EVENT = 'smart-budget:data-changed';
+
 export function getToken(): string | null {
   return localStorage.getItem(TOKEN_KEY);
 }
@@ -12,14 +14,31 @@ export function setToken(token: string | null): void {
   }
 }
 
-async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+function notifyDataChanged(): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(
+      new CustomEvent(DATA_CHANGED_EVENT)
+    );
+  }
+}
+
+async function request<T>(
+  path: string,
+  options: RequestInit = {}
+): Promise<T> {
   const token = getToken();
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    ...(options.headers as Record<string, string> | undefined),
-  };
+
+  const isFormData = options.body instanceof FormData;
+  const method = (options.method || 'GET').toUpperCase();
+
+  const headers = new Headers(options.headers);
+
+  if (!isFormData && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+
   if (token) {
-    headers.Authorization = `Bearer ${token}`;
+    headers.set('Authorization', `Bearer ${token}`);
   }
 
   const res = await fetch(`/api${path}`, {
@@ -28,24 +47,65 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   });
 
   if (res.headers.get('content-type')?.includes('text/csv')) {
-    if (!res.ok) throw new Error('Failed to export CSV');
+    if (!res.ok) {
+      throw new Error('Failed to export CSV');
+    }
+
     return (await res.text()) as unknown as T;
   }
 
   const data = await res.json().catch(() => ({}));
+
   if (!res.ok) {
-    throw new Error(data.error || `Request failed (${res.status})`);
+    throw new Error(
+      data.error ||
+      data.message ||
+      `Request failed (${res.status})`
+    );
   }
+
+  // Notify dashboard after successful data changes.
+  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+    notifyDataChanged();
+  }
+
   return data as T;
 }
 
+function prepareBody(body?: unknown): BodyInit | undefined {
+  if (body instanceof FormData) {
+    return body;
+  }
+
+  return body !== undefined
+    ? JSON.stringify(body)
+    : undefined;
+}
+
 export const api = {
-  get: <T>(path: string) => request<T>(path),
+  get: <T>(path: string) =>
+    request<T>(path),
+
   post: <T>(path: string, body?: unknown) =>
-    request<T>(path, { method: 'POST', body: body ? JSON.stringify(body) : undefined }),
+    request<T>(path, {
+      method: 'POST',
+      body: prepareBody(body),
+    }),
+
   put: <T>(path: string, body?: unknown) =>
-    request<T>(path, { method: 'PUT', body: body ? JSON.stringify(body) : undefined }),
+    request<T>(path, {
+      method: 'PUT',
+      body: prepareBody(body),
+    }),
+
   patch: <T>(path: string, body?: unknown) =>
-    request<T>(path, { method: 'PATCH', body: body ? JSON.stringify(body) : undefined }),
-  delete: <T>(path: string) => request<T>(path, { method: 'DELETE' }),
+    request<T>(path, {
+      method: 'PATCH',
+      body: prepareBody(body),
+    }),
+
+  delete: <T>(path: string) =>
+    request<T>(path, {
+      method: 'DELETE',
+    }),
 };

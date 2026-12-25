@@ -1,3 +1,4 @@
+
 import { Router } from 'express';
 import crypto from 'node:crypto';
 import { z } from 'zod';
@@ -7,217 +8,177 @@ import { requireAuth, type AuthRequest } from '../middleware/auth.js';
 const router = Router();
 router.use(requireAuth);
 
-export const VALID_EXPENSE_CATEGORIES = [
-  'Food',
-  'Groceries',
-  'Dining',
-  'Transportation',
-  'Education',
-  'Shopping',
-  'Online Shopping',
-  'Entertainment',
-  'Rent',
-  'Utilities',
-  'Internet/Mobile',
-  'Healthcare',
-  'Other',
-] as const;
-
-export function autoCategorize(name: string, description = ''): string {
-  const text = `${name} ${description}`.toLowerCase();
-  if (/(milk|rice|dal|grocery|groceries|vegetable|fruit|supermarket|kirana|atta)/.test(text)) {
-    return 'Groceries';
-  }
-  if (/(canteen|restaurant|cafe|pizza|biryani|lunch|dinner|breakfast|coffee|zomato|swiggy|dining)/.test(text)) {
-    return 'Dining';
-  }
-  if (/(food|snack|bakery)/.test(text)) return 'Food';
-  if (/(metro|bus|uber|ola|auto|cab|petrol|fuel|train|ticket|commute)/.test(text)) {
-    return 'Transportation';
-  }
-  if (/(book|tuition|course|exam|college|lab|udemy|coursera|stationery|notes)/.test(text)) {
-    return 'Education';
-  }
-  if (/(amazon|flipkart|myntra|meesho|online|headphone|gadget)/.test(text)) {
-    return 'Online Shopping';
-  }
-  if (/(clothes|shoes|mall|shopping)/.test(text)) return 'Shopping';
-  if (/(movie|netflix|spotify|game|concert|entertainment|ott)/.test(text)) {
-    return 'Entertainment';
-  }
-  if (/(rent|hostel|pg|room|flat|deposit)/.test(text)) return 'Rent';
-  if (/(electricity|water|gas|bill|utility)/.test(text)) return 'Utilities';
-  if (/(wifi|broadband|jio|airtel|recharge|mobile|internet)/.test(text)) {
-    return 'Internet/Mobile';
-  }
-  if (/(medicine|pharmacy|doctor|clinic|hospital|health)/.test(text)) {
-    return 'Healthcare';
-  }
-  return 'Other';
-}
-
-const expenseSchema = z.object({
-  name: z.string().trim().min(2, 'Expense name is required'),
-  amount: z.number().positive('Amount must be greater than ₹0'),
-  date: z.string().min(4, 'Date is required'),
-  category: z.string().trim().optional(),
-  payment_method: z.string().trim().min(1).default('UPI'),
-  description: z.string().optional().default(''),
-  source: z.enum(['manual', 'bank_sync', 'receipt_ocr']).optional().default('manual'),
+const upsertLimitSchema = z.object({
+  category: z.string().trim().min(1),
+  expense_type: z.enum(['fixed', 'variable']),
+  monthly_limit: z.number().min(0, 'Limit cannot be negative'),
 });
 
+// GET all budgets and automatically create missing categories.
 router.get('/', async (req: AuthRequest, res) => {
-  const expenses = await db.findAll('expenses', { user_id: req.userId! });
-  expenses.sort((a, b) => b.date.localeCompare(a.date));
-  res.json({ expenses });
-});
+  const userId = req.userId!;
 
-router.post('/', async (req: AuthRequest, res) => {
-  const parsed = expenseSchema.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ error: parsed.error.errors[0]?.message || 'Invalid expense data' });
-    return;
-  }
+  const [existingLimits, expenses, user] = await Promise.all([
+    db.findAll('budget_limits', { user_id: userId }),
+    db.findAll('expenses', { user_id: userId }),
+    db.findOne('users', { id: userId }),
+  ]);
 
-  const category =
-    parsed.data.category && parsed.data.category !== 'Auto'
-      ? parsed.data.category
-      : autoCategorize(parsed.data.name, parsed.data.description);
+  const existingCategories = new Set(
+    existingLimits.map((limit) => limit.category.toLowerCase())
+  );
 
-  const created = await db.insert('expenses', {
-    id: crypto.randomUUID(),
-    user_id: req.userId!,
-    name: parsed.data.name,
-    amount: parsed.data.amount,
-    date: parsed.data.date,
-    category,
-    payment_method: parsed.data.payment_method,
-    description: parsed.data.description,
-    source: parsed.data.source,
-    created_at: new Date().toISOString(),
-  });
+  // Find categories from existing expenses that have no budget.
+  const expenseCategories = [
+    ...new Set(
+      expenses
+        .map((expense) => expense.category?.trim())
+        .filter((category): category is string => Boolean(category))
+    ),
+  ];
 
-  // Check if category budget exceeded and emit notification
-  const limits = await db.findAll('budget_limits', { user_id: req.userId! });
-  const limit = limits.find((l) => l.category === category);
-  if (limit) {
-    const allExpenses = await db.findAll('expenses', { user_id: req.userId! });
-    const catTotal = allExpenses
-      .filter((e) => e.category === category)
-      .reduce((sum, e) => sum + e.amount, 0);
-    if (catTotal > limit.monthly_limit) {
-      await db.insert('notifications', {
+  // Create missing budget categories with an initial limit of ₹0.
+  const newLimits = [];
+
+  for (const category of expenseCategories) {
+    if (!existingCategories.has(category.toLowerCase())) {
+      const created = await db.insert('budget_limits', {
         id: crypto.randomUUID(),
-        user_id: req.userId!,
-        type: 'budget_exceeded',
-        title: `${category} Budget Exceeded`,
-        message: `Total ${category} spending is ₹${catTotal.toLocaleString('en-IN')}, exceeding your ₹${limit.monthly_limit.toLocaleString('en-IN')} limit.`,
-        severity: 'warning',
-        is_read: false,
-        created_at: new Date().toISOString(),
+        user_id: userId,
+        category,
+        expense_type: 'variable',
+        monthly_limit: 0,
       });
+
+      newLimits.push(created);
+      existingCategories.add(category.toLowerCase());
     }
   }
 
-  res.status(201).json({ expense: created });
-});
+  const limits = [...existingLimits, ...newLimits];
 
-router.post('/bank-sync-preview', async (_req: AuthRequest, res) => {
-  const today = new Date().toISOString().slice(0, 10);
-  const simulated = [
-    {
-      temp_id: 'sim-upi-1',
-      name: 'UPI - Campus Coffee House',
-      amount: 120,
-      date: today,
-      category: 'Dining',
-      payment_method: 'UPI (Simulated Bank Feed)',
-      description: 'Simulated bank/card sync transaction for demonstration',
-      source: 'bank_sync' as const,
-    },
-    {
-      temp_id: 'sim-upi-2',
-      name: 'Metro Smart Card Top-up',
-      amount: 200,
-      date: today,
-      category: 'Transportation',
-      payment_method: 'Debit Card (Simulated Bank Feed)',
-      description: 'Simulated card transaction - not a live bank connection',
-      source: 'bank_sync' as const,
-    },
-    {
-      temp_id: 'sim-upi-3',
-      name: 'Local Pharmacy - First Aid',
-      amount: 185,
-      date: today,
-      category: 'Healthcare',
-      payment_method: 'UPI (Simulated Bank Feed)',
-      description: 'Simulated bank/card sync transaction for demonstration',
-      source: 'bank_sync' as const,
-    },
-  ];
+  // Calculate spending for each category.
+  const spendingByCat = new Map<string, number>();
+
+  for (const expense of expenses) {
+    const category = expense.category?.toLowerCase() || '';
+    spendingByCat.set(
+      category,
+      (spendingByCat.get(category) || 0) + Number(expense.amount || 0)
+    );
+  }
+
+  const enriched = limits.map((limit) => {
+    const spent =
+      spendingByCat.get(limit.category.toLowerCase()) || 0;
+
+    const monthlyLimit = Number(limit.monthly_limit || 0);
+    const remaining = monthlyLimit - spent;
+
+    const pct =
+      monthlyLimit > 0
+        ? Math.round((spent / monthlyLimit) * 100)
+        : 0;
+
+    return {
+      ...limit,
+      monthly_limit: monthlyLimit,
+      spent,
+      remaining,
+      utilization_pct: pct,
+    };
+  });
+
+  const income = Number(user?.monthly_income ?? 8000);
+
+  const totalBudgeted = limits.reduce(
+    (sum, limit) => sum + Number(limit.monthly_limit || 0),
+    0
+  );
+
+  const totalSpent = expenses.reduce(
+    (sum, expense) => sum + Number(expense.amount || 0),
+    0
+  );
+
+  const recommendedSavings = Math.round(income * 0.2);
+
+  const recommendations: string[] = [];
+
+  if (totalBudgeted > income) {
+    recommendations.push(
+      `Your planned category limits (₹${totalBudgeted.toLocaleString('en-IN')}) exceed your monthly income (₹${income.toLocaleString('en-IN')}). Trim variable categories.`
+    );
+  }
+
+  const overCategories = enriched.filter(
+    (category) => category.spent > category.monthly_limit
+  );
+
+  for (const category of overCategories) {
+    recommendations.push(
+      `${category.category} is over budget by ₹${(
+        category.spent - category.monthly_limit
+      ).toLocaleString('en-IN')}. Try reducing ${category.category.toLowerCase()} next week.`
+    );
+  }
+
+  if (recommendations.length === 0) {
+    recommendations.push(
+      `Great balance! Aim to set aside ₹${recommendedSavings.toLocaleString('en-IN')} (20% of income) toward your savings goals.`
+    );
+  }
+
   res.json({
-    simulated: true,
-    notice: 'Simulated Bank/Card Sync: Live bank APIs are not connected. Review and import demo transactions below.',
-    transactions: simulated,
-  });
-});
-
-router.post('/ocr-receipt-parse', async (req: AuthRequest, res) => {
-  const schema = z.object({
-    filename: z.string().optional().default('receipt.jpg'),
-    rawText: z.string().optional().default(''),
-  });
-  const parsed = schema.safeParse(req.body);
-  const text = parsed.success ? parsed.data.rawText : '';
-
-  // Extract amount if user pasted or filename hints, otherwise return simulated OCR candidate requiring confirmation
-  const amountMatch = text.match(/(?:rs\.?|inr|₹)?\s*(\d+(?:\.\d{1,2})?)/i);
-  const extractedAmount = amountMatch ? Number(amountMatch[1]) : 245;
-  const extractedName = text.trim()
-    ? text.split('\n')[0].slice(0, 48)
-    : `Receipt Scan (${parsed.success ? parsed.data.filename : 'receipt.jpg'})`;
-
-  res.json({
-    simulated_ocr: true,
-    requires_confirmation: true,
-    notice: 'Simulated OCR extraction: Please verify and confirm all fields before saving.',
-    extracted: {
-      name: extractedName,
-      amount: extractedAmount,
-      date: new Date().toISOString().slice(0, 10),
-      category: autoCategorize(extractedName, text),
-      payment_method: 'UPI',
-      description: 'Extracted from uploaded receipt image (user-confirmed)',
-      source: 'receipt_ocr' as const,
+    limits: enriched,
+    summary: {
+      monthly_income: income,
+      total_budgeted: totalBudgeted,
+      total_spent: totalSpent,
+      recommended_savings: recommendedSavings,
     },
+    recommendations,
   });
 });
 
-router.patch('/:id', async (req: AuthRequest, res) => {
-  const parsed = expenseSchema.partial().safeParse(req.body);
+// CREATE or UPDATE a budget limit.
+router.put('/', async (req: AuthRequest, res) => {
+  const parsed = upsertLimitSchema.safeParse(req.body);
+
   if (!parsed.success) {
-    res.status(400).json({ error: parsed.error.errors[0]?.message || 'Invalid update' });
+    res.status(400).json({
+      error:
+        parsed.error.errors[0]?.message || 'Invalid budget limit',
+    });
     return;
   }
 
-  const existing = await db.findOne('expenses', { id: String(req.params.id), user_id: req.userId! });
-  if (!existing) {
-    res.status(404).json({ error: 'Expense not found.' });
+  const existing = await db.findOne('budget_limits', {
+    user_id: req.userId!,
+    category: parsed.data.category,
+  });
+
+  if (existing) {
+    const updated = await db.update(
+      'budget_limits',
+      existing.id,
+      {
+        expense_type: parsed.data.expense_type,
+        monthly_limit: parsed.data.monthly_limit,
+      }
+    );
+
+    res.json({ limit: updated });
     return;
   }
 
-  const updated = await db.update('expenses', existing.id, parsed.data);
-  res.json({ expense: updated });
-});
+  const created = await db.insert('budget_limits', {
+    id: crypto.randomUUID(),
+    user_id: req.userId!,
+    ...parsed.data,
+  });
 
-router.delete('/:id', async (req: AuthRequest, res) => {
-  const removed = await db.remove('expenses', String(req.params.id), req.userId!);
-  if (!removed) {
-    res.status(404).json({ error: 'Expense not found.' });
-    return;
-  }
-  res.json({ success: true });
+  res.status(201).json({ limit: created });
 });
 
 export default router;

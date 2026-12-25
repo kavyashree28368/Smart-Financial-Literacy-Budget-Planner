@@ -64,6 +64,7 @@ export interface GroceryItem {
   unit_price: number;
   category: string;
   purchased: boolean;
+  expense_id?: string | null;
   plan_period: PlanPeriod;
   is_demo_price: boolean;
   created_at: string;

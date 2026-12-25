@@ -106,9 +106,7 @@ export function GoalsPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold">Smart Goal Setting</h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400">
-            Track Emergency Fund, Laptop Savings, Higher Education, and custom milestones.
-          </p>
+          
         </div>
         <div className="card-fintech px-4 py-2.5 flex items-center gap-3">
           <Award className="w-5 h-5 text-[#2E9E7A]" />
@@ -137,16 +135,7 @@ export function GoalsPage() {
             required
             className="px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm"
           />
-          <select
-            value={category}
-            onChange={(e) => setCategory(e.target.value)}
-            className="px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm"
-          >
-            <option value="Laptop Savings">Laptop Savings</option>
-            <option value="Emergency Fund">Emergency Fund</option>
-            <option value="Higher Education">Higher Education</option>
-            <option value="Custom Goal">Custom Goal</option>
-          </select>
+          
           <input
             type="number"
             min="1"
@@ -158,7 +147,6 @@ export function GoalsPage() {
           />
           <input
             type="number"
-            min="0"
             placeholder="Initial Saved (₹)"
             value={savedAmount}
             onChange={(e) => setSavedAmount(e.target.value)}

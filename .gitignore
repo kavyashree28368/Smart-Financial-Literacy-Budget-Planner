@@ -1,11 +1,17 @@
-node_modules
+node_modules/
 
-# Protect database
+# Database files
 server/data/db.json
+server/data/db.backup.json
 
-# Protect environment variables
+# Environment variables
 .env
 .env.*
 !.env.example
 
-server/data/db.backup.json
+# Generated build files
+client/dist/
+server/dist/
+
+# OCR language data
+server/eng.traineddata
