@@ -1,6 +1,9 @@
+
 const TOKEN_KEY = 'smart_budget_token';
 
 export const DATA_CHANGED_EVENT = 'smart-budget:data-changed';
+
+const API_BASE_URL = 'https://smart-budget-api-2am8.onrender.com';
 
 export function getToken(): string | null {
   return localStorage.getItem(TOKEN_KEY);
@@ -41,7 +44,7 @@ async function request<T>(
     headers.set('Authorization', `Bearer ${token}`);
   }
 
-  const res = await fetch(`/api${path}`, {
+  const res = await fetch(`${API_BASE_URL}/api${path}`, {
     ...options,
     headers,
   });
@@ -64,7 +67,6 @@ async function request<T>(
     );
   }
 
-  // Notify dashboard after successful data changes.
   if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
     notifyDataChanged();
   }
